@@ -1,16 +1,20 @@
 {
-  "name": "zyven-jar-builder",
-  "version": "1.0.0",
+  "name": "zyven-plugins",
+  "version": "2.0.0",
   "private": true,
-  "description": "Build Java source files and Gradle/Maven projects into downloadable JAR files.",
+  "description": "Minecraft plugin and schematic marketplace",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "dev": "node --watch server.js" },
-  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "adm-zip": "^0.5.16",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
-    "multer": "^1.4.5-lts.1"
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.1"
   }
 }
