@@ -12,16 +12,14 @@ services:
     envVars:
       - key: DATA_DIR
         value: /var/data
+      - key: BUILDER_URL
+        value: http://zyven-build-worker:10000
+      - key: BUILDER_TOKEN
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: zyven-plugins-db
           property: connectionString
-
-databases:
-  - name: zyven-plugins-db
-    plan: basic-256mb
-    databaseName: zyven_plugins
-    user: zyven_plugins
 
   - type: pserv
     name: zyven-build-worker
@@ -32,3 +30,9 @@ databases:
     envVars:
       - key: BUILDER_TOKEN
         sync: false
+
+databases:
+  - name: zyven-plugins-db
+    plan: basic-256mb
+    databaseName: zyven_plugins
+    user: zyven_plugins
