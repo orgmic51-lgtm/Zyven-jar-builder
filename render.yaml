@@ -22,3 +22,13 @@ databases:
     plan: basic-256mb
     databaseName: zyven_plugins
     user: zyven_plugins
+
+  - type: pserv
+    name: zyven-build-worker
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile.builder
+    autoDeploy: true
+    envVars:
+      - key: BUILDER_TOKEN
+        sync: false
