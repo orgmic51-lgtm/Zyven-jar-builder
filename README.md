@@ -1,42 +1,34 @@
-# Zyven JAR Builder
+# Zyven Plugins
 
-A mobile-friendly website that turns Java source files and Gradle/Maven ZIP projects into downloadable JAR files.
+A cyan-and-white Minecraft resource marketplace for Java server plugins and schematics.
 
 ## Features
-- Upload one `.java` file or a `.zip` project (40 MB maximum).
-- Individual Java files are compiled with `javac` and packaged with `jar`.
-- ZIP projects are built using their Gradle wrapper, installed Gradle, or Maven.
-- Live build logs and a downloadable JAR.
-- Temporary build files are deleted after 30 minutes.
-- ZIP path traversal checks, upload limits, and API rate limiting.
+- Persistent accounts and login sessions stored in PostgreSQL.
+- Upload Minecraft plugin `.jar`, WorldEdit `.schem`, and Sponge `.schematic` files.
+- Marketplace categories: All, Free, Premium, and Schematic.
+- Premium downloads are restricted to Premium and Admin ranks.
+- Creator uploads, search, download counts, and admin rank management.
+- Animated, responsive mobile-first interface.
+- Existing accounts and old JAR-library metadata are imported from the previous `db.json` when the old persistent disk is available.
 
-## Run locally
-Requirements: Node.js 20+ and JDK 21+ (`java`, `javac`, and `jar` on PATH). For ZIP builds, also install Gradle or Maven, or include the project's Gradle wrapper.
+## Deploy on Render
+This app requires a PostgreSQL database and a persistent disk for uploaded files.
 
-```bash
-npm install
-npm start
-```
-Open http://localhost:3000
+The included `render.yaml` declares a PostgreSQL database, a 1 GB persistent disk mounted at `/var/data`, and the `DATABASE_URL` connection. If your existing Render service was created manually and does not apply Blueprint resource changes, create/attach these resources in the Render dashboard:
+1. Create a PostgreSQL database named `zyven-plugins-db`.
+2. Add its **Internal Database URL** to the web service as `DATABASE_URL`.
+3. Add a persistent disk mounted at `/var/data` and set `DATA_DIR=/var/data`.
+4. Set `ADMIN_EMAIL` to the email address that should receive the first Admin rank.
+5. Redeploy the service.
 
-## Deploy
-The included `Dockerfile` installs Node.js 22 and JDK 21. Deploy this repository to a Docker-capable host such as Render:
-1. Push the contents of this folder to a GitHub repository.
-2. In Render, create a new **Web Service** from that repository.
-3. Select **Docker** as the runtime and deploy.
-4. Open the service URL.
+The service must be Docker runtime. Do not deploy as a static site.
 
-Do not deploy this as a static-only site: compilation requires the Node backend and a JDK. The included `render.yaml` is an optional Blueprint configuration.
+## Ranks
+- `free`: browse and download Free resources and Schematics.
+- `premium`: can also download Premium resources.
+- `admin`: can download all resources and manage member ranks in the Admin panel.
 
-## Supported project layouts
-- Gradle: `gradlew` + `build.gradle` / `build.gradle.kts`
-- Gradle installed on server: `build.gradle` / `build.gradle.kts`
-- Maven: `pom.xml`
+Set `ADMIN_EMAIL` in Render before registering/logging in with that email. Existing account with that email is promoted to Admin at startup. Admins can assign Free, Premium, or Admin rank from the Admin panel.
 
-The project should produce its JAR under Gradle's `build/libs` or Maven's `target` directory. The largest non-sources/non-javadoc JAR is selected.
-
-## Important limitations
-- The `.java` upload option compiles a single source file. If it imports third-party libraries or depends on other source files, upload the complete project as ZIP instead.
-- Multi-module projects and custom artifact output paths may need adjustments.
-- Run builds only from source you trust. This service executes project build scripts, so do not expose an unrestricted public instance to untrusted uploads. For production, add authentication, stronger sandboxing/container isolation, and storage quotas.
-- Jobs and files are held in server memory/temp storage and are not durable across restarts.
+## Upload policy
+Only upload resources you own or have permission to distribute. Uploaded files are stored on the persistent disk; metadata, accounts, and sessions are stored in PostgreSQL. Maximum upload size is 100 MB.
