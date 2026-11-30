@@ -1,22 +1,23 @@
-# Bring in Node.js, Gradle, and Maven from their maintained official images.
-FROM node:22-bookworm-slim AS node
-FROM gradle:8.14-jdk21 AS gradle
-FROM maven:3-eclipse-temurin-21
+FROM node:22-bookworm-slim
 
-# Node runtime and npm (without running apt-get in the final image).
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/bin/npm /usr/local/bin/npm
-COPY --from=node /usr/local/bin/npx /usr/local/bin/npx
-COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+# Install Java 21 and Maven from Debian packages. Gradle is installed from
+# the official Gradle distribution because Debian's Gradle package is old/unavailable.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip openjdk-21-jdk-headless maven \
+ && rm -rf /var/lib/apt/lists/*
 
-# Gradle CLI. Projects with a Gradle Wrapper still use their pinned wrapper version.
-COPY --from=gradle /opt/gradle /opt/gradle
-ENV PATH="/opt/gradle/bin:/usr/local/bin:${PATH}"
+ARG GRADLE_VERSION=8.14.3
+RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
+ && unzip -q /tmp/gradle.zip -d /opt \
+ && rm /tmp/gradle.zip
+ENV PATH="/opt/gradle-${GRADLE_VERSION}/bin:${PATH}"
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/var/data
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --omit=dev && node --version && npm --version && mvn --version && gradle --version
+RUN npm install --omit=dev
 COPY . .
+RUN node --version && npm --version && java -version && mvn --version && gradle --version
 EXPOSE 3000
 CMD ["node","server.js"]
