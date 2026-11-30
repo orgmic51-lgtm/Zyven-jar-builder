@@ -1,186 +1,30 @@
-const express = require("express");
-const multer = require("multer");
-const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
-const AdmZip = require("adm-zip");
-const fs = require("fs");
-const path = require("path");
-const os = require("os");
-const crypto = require("crypto");
-const { spawn } = require("child_process");
-
-const app = express();
-const PORT = process.env.PORT || 3000;
-const MAX_UPLOAD = 40 * 1024 * 1024;
-const JOB_TTL = 30 * 60 * 1000;
-const jobs = new Map();
-
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.static(path.join(__dirname, "public")));
-app.use("/api/", rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: true, legacyHeaders: false }));
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, [".zip", ".java"].includes(ext));
-  }
-});
-
-function run(command, args, cwd, onLine) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: false, env: {
-      ...process.env, CI: "true", GRADLE_OPTS: "-Dorg.gradle.daemon=false"
-    }});
-    let output = "";
-    const collect = chunk => {
-      const s = chunk.toString();
-      output += s;
-      if (output.length > 180_000) output = output.slice(-180_000);
-      s.split(/\r?\n/).filter(Boolean).forEach(onLine);
-    };
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    child.on("error", err => reject(new Error(`Could not start ${command}: ${err.message}. Ensure the build tool is installed.`)));
-    child.on("close", code => code === 0 ? resolve(output) : reject(new Error(`${command} exited with code ${code}.\n${output.slice(-12000)}`)));
-  });
-}
-
-function safeExtract(buffer, destination) {
-  const zip = new AdmZip(buffer);
-  const entries = zip.getEntries();
-  if (entries.length > 5000) throw new Error("ZIP contains too many files (maximum 5,000).");
-  for (const entry of entries) {
-    const name = entry.entryName.replace(/\\/g, "/");
-    if (name.startsWith("/") || /^[a-zA-Z]:/.test(name) || name.split("/").includes("..")) {
-      throw new Error("ZIP contains an unsafe file path.");
-    }
-  }
-  zip.extractAllTo(destination, true);
-}
-
-function walk(dir, predicate, results = []) {
-  for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-    if ([".git", ".gradle", "node_modules", "build", "target"].includes(item.name)) continue;
-    const full = path.join(dir, item.name);
-    if (item.isDirectory()) walk(full, predicate, results);
-    else if (predicate(full)) results.push(full);
-  }
-  return results;
-}
-
-function findProjectRoot(dir) {
-  const markers = ["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "pom.xml"];
-  if (markers.some(x => fs.existsSync(path.join(dir, x)))) return dir;
-  const children = fs.readdirSync(dir, { withFileTypes: true }).filter(x => x.isDirectory());
-  if (children.length === 1) return findProjectRoot(path.join(dir, children[0].name));
-  for (const child of children) {
-    const found = findProjectRoot(path.join(dir, child.name));
-    if (found !== dir) return found;
-  }
-  return dir;
-}
-
-async function buildJavaFile(buffer, originalName, work, log) {
-  const source = path.join(work, path.basename(originalName));
-  fs.writeFileSync(source, buffer);
-  const classes = path.join(work, "classes");
-  fs.mkdirSync(classes);
-  log("Compiling Java source with javac...");
-  await run("javac", ["-encoding", "UTF-8", "-d", classes, source], work, log);
-  const classFiles = walk(classes, f => f.endsWith(".class"));
-  if (!classFiles.length) throw new Error("Compilation completed but no .class files were produced.");
-  const output = path.join(work, path.basename(originalName, ".java") + ".jar");
-  log("Packaging compiled classes into JAR...");
-  await run("jar", ["--create", "--file", output, "-C", classes, "."], work, log);
-  return output;
-}
-
-async function buildZip(buffer, work, log) {
-  const project = path.join(work, "project");
-  fs.mkdirSync(project);
-  log("Checking ZIP structure and extracting project...");
-  safeExtract(buffer, project);
-  const root = findProjectRoot(project);
-
-  let command, args, expectedDir;
-  if (fs.existsSync(path.join(root, "gradlew")) || fs.existsSync(path.join(root, "gradlew.bat"))) {
-    if (process.platform === "win32") throw new Error("This server runs Linux; upload a project with a Unix gradlew wrapper or use installed Gradle.");
-    fs.chmodSync(path.join(root, "gradlew"), 0o755);
-    command = "./gradlew"; args = ["--no-daemon", "clean", "build"]; expectedDir = path.join(root, "build", "libs");
-  } else if (fs.existsSync(path.join(root, "pom.xml"))) {
-    command = "mvn"; args = ["-B", "-DskipTests", "package"]; expectedDir = path.join(root, "target");
-  } else if (fs.existsSync(path.join(root, "build.gradle")) || fs.existsSync(path.join(root, "build.gradle.kts"))) {
-    command = "gradle"; args = ["--no-daemon", "clean", "build"]; expectedDir = path.join(root, "build", "libs");
-  } else {
-    throw new Error("No Gradle or Maven project found. Include build.gradle(.kts), settings.gradle(.kts), or pom.xml in the ZIP.");
-  }
-
-  log(`Running ${command} ${args.join(" ")}...`);
-  await run(command, args, root, log);
-  const jars = fs.existsSync(expectedDir) ? walk(expectedDir, f => f.toLowerCase().endsWith(".jar")) : [];
-  const usable = jars.filter(f => !/-sources\.jar$|-javadoc\.jar$/.test(f));
-  if (!usable.length) throw new Error("Build succeeded, but no JAR was found in the standard output folder.");
-  usable.sort((a, b) => fs.statSync(b).size - fs.statSync(a).size);
-  return usable[0];
-}
-
-app.get("/api/health", (_req, res) => res.json({ ok: true, java: true }));
-
-app.post("/api/build", upload.single("source"), async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "Upload one .zip project or .java file." });
-  const ext = path.extname(req.file.originalname).toLowerCase();
-  if (![".zip", ".java"].includes(ext)) return res.status(400).json({ error: "Only .zip and .java files are supported." });
-
-  const id = crypto.randomBytes(18).toString("hex");
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "zyven-"));
-  const job = { status: "building", logs: [], filename: null, output: null, created: Date.now() };
-  jobs.set(id, job);
-  const log = line => { job.logs.push(String(line).slice(0, 2000)); if (job.logs.length > 600) job.logs.shift(); };
-
-  res.json({ jobId: id });
-  try {
-    const output = ext === ".java"
-      ? await buildJavaFile(req.file.buffer, req.file.originalname, work, log)
-      : await buildZip(req.file.buffer, work, log);
-    const stored = path.join(work, "download.jar");
-    fs.copyFileSync(output, stored);
-    job.output = stored;
-    job.filename = path.basename(output);
-    job.status = "complete";
-    log(`Build complete: ${job.filename}`);
-  } catch (err) {
-    job.status = "failed";
-    log(err.message || "Build failed.");
-  }
-});
-
-app.get("/api/jobs/:id", (req, res) => {
-  const job = jobs.get(req.params.id);
-  if (!job) return res.status(404).json({ error: "Build job not found or expired." });
-  res.json({ status: job.status, logs: job.logs, filename: job.filename });
-});
-
-app.get("/api/jobs/:id/download", (req, res) => {
-  const job = jobs.get(req.params.id);
-  if (!job || job.status !== "complete" || !job.output || !fs.existsSync(job.output)) {
-    return res.status(404).json({ error: "JAR is not ready or has expired." });
-  }
-  res.download(job.output, job.filename);
-});
-
-setInterval(() => {
-  for (const [id, job] of jobs) {
-    if (Date.now() - job.created > JOB_TTL) {
-      if (job.output) fs.rm(path.dirname(job.output), { recursive: true, force: true }, () => {});
-      jobs.delete(id);
-    }
-  }
-}, 60_000).unref();
-
-app.use((err, _req, res, _next) => {
-  res.status(400).json({ error: err.message || "Upload failed." });
-});
-
-app.listen(PORT, () => console.log(`Zyven JAR Builder listening on ${PORT}`));
+const express=require("express"),multer=require("multer"),helmet=require("helmet"),rateLimit=require("express-rate-limit"),AdmZip=require("adm-zip"),fs=require("fs"),path=require("path"),os=require("os"),crypto=require("crypto"),{spawn}=require("child_process");
+const app=express(),PORT=process.env.PORT||3000,DATA=process.env.DATA_DIR||path.join(__dirname,"data"),UPLOADS=path.join(DATA,"uploads");
+fs.mkdirSync(UPLOADS,{recursive:true});const DB=path.join(DATA,"db.json"),jobs=new Map(),sessions=new Map();
+const read=()=>{try{return JSON.parse(fs.readFileSync(DB,"utf8"))}catch{return {users:[],files:[]}}},write=d=>fs.writeFileSync(DB,JSON.stringify(d,null,2));
+app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"1mb"}));app.use(express.static(path.join(__dirname,"public")));app.use("/api",rateLimit({windowMs:60000,limit:35}));
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:40*1024*1024,files:1}});
+function user(req){return sessions.get(req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("zyven="))?.slice(6))||null}
+function auth(req,res,next){const u=user(req);if(!u)return res.status(401).json({error:"Please log in first."});req.user=u;next()}
+function cookie(res,id){res.setHeader("Set-Cookie",`zyven=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`)}
+const safe=u=>({id:u.id,email:u.email});
+app.get("/api/health",(_,res)=>res.json({ok:true}));
+app.get("/api/me",(req,res)=>{const u=user(req);res.json({user:u?safe(u):null})});
+app.post("/api/auth/register",async(req,res)=>{const email=String(req.body.email||"").trim().toLowerCase(),pw=String(req.body.password||"");if(!/^\S+@\S+\.\S+$/.test(email))return res.status(400).json({error:"Enter a valid email address."});if(pw.length<10)return res.status(400).json({error:"Password must be at least 10 characters."});const d=read();if(d.users.some(x=>x.email===email))return res.status(409).json({error:"An account with this email already exists."});const salt=crypto.randomBytes(16).toString("hex"),hash=crypto.scryptSync(pw,salt,64).toString("hex"),u={id:crypto.randomUUID(),email,salt,hash,role:d.users.length===0?"admin":"user",created:Date.now()};d.users.push(u);write(d);const sid=crypto.randomBytes(32).toString("hex");sessions.set(sid,safe(u));cookie(res,sid);res.json({user:safe(u)})});
+app.post("/api/auth/login",(req,res)=>{const email=String(req.body.email||"").trim().toLowerCase(),pw=String(req.body.password||""),u=read().users.find(x=>x.email===email);if(!u||!crypto.timingSafeEqual(Buffer.from(u.hash,"hex"),crypto.scryptSync(pw,u.salt,64)))return res.status(401).json({error:"Incorrect email or password."});const sid=crypto.randomBytes(32).toString("hex");sessions.set(sid,safe(u));cookie(res,sid);res.json({user:safe(u)})});
+app.post("/api/auth/logout",(req,res)=>{const sid=req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("zyven="))?.slice(6);if(sid)sessions.delete(sid);res.setHeader("Set-Cookie","zyven=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");res.json({ok:true})});
+const mem=multer({storage:multer.memoryStorage(),limits:{fileSize:40*1024*1024,files:1}});
+app.post("/api/library",auth,mem.single("file"),(req,res)=>{if(!req.file||path.extname(req.file.originalname).toLowerCase()!==".jar")return res.status(400).json({error:"Choose an existing .jar file."});const id=crypto.randomUUID(),name=path.basename(req.file.originalname),dest=path.join(UPLOADS,id+".jar");fs.writeFileSync(dest,req.file.buffer);const d=read();d.files.push({id,userId:req.user.id,name,size:req.file.size,created:Date.now()});write(d);res.json({ok:true})});
+app.get("/api/library",auth,(req,res)=>res.json({files:read().files.filter(f=>f.userId===req.user.id).map(({id,name,size,created})=>({id,name,size,created}))}));
+app.get("/api/library/:id",auth,(req,res)=>{const f=read().files.find(x=>x.id===req.params.id&&x.userId===req.user.id);if(!f)return res.status(404).json({error:"File not found."});res.download(path.join(UPLOADS,f.id+".jar"),f.name)});
+function run(cmd,args,cwd,log){return new Promise((resolve,reject)=>{const p=spawn(cmd,args,{cwd,shell:false,env:{...process.env,CI:"true",GRADLE_OPTS:"-Dorg.gradle.daemon=false"}});let out="";const collect=b=>{out+=b.toString();if(out.length>150000)out=out.slice(-150000);b.toString().split(/\r?\n/).filter(Boolean).forEach(log)};p.stdout.on("data",collect);p.stderr.on("data",collect);p.on("error",e=>reject(new Error("Could not start "+cmd+": "+e.message)));p.on("close",c=>c===0?resolve():reject(new Error(cmd+" failed (exit "+c+"). "+out.slice(-5000))))})}
+function walk(d,fn,a=[]){for(const x of fs.readdirSync(d,{withFileTypes:true})){if([".git",".gradle","node_modules","build","target"].includes(x.name))continue;const p=path.join(d,x.name);if(x.isDirectory())walk(p,fn,a);else if(fn(p))a.push(p)}return a}
+function extract(buf,to){const z=new AdmZip(buf),es=z.getEntries();if(es.length>5000)throw Error("ZIP has too many entries.");for(const e of es){const n=e.entryName.replace(/\\/g,"/");if(n.startsWith("/")||/^[a-z]:/i.test(n)||n.split("/").includes(".."))throw Error("Unsafe ZIP path rejected.")}z.extractAllTo(to,true)}
+function projectRoot(d){const markers=["settings.gradle","settings.gradle.kts","build.gradle","build.gradle.kts","pom.xml"];if(markers.some(x=>fs.existsSync(path.join(d,x))))return d;const dirs=fs.readdirSync(d,{withFileTypes:true}).filter(x=>x.isDirectory());if(dirs.length===1)return projectRoot(path.join(d,dirs[0].name));for(const x of dirs){const r=projectRoot(path.join(d,x.name));if(r!==path.join(d,x.name)||markers.some(m=>fs.existsSync(path.join(r,m))))return r}return d}
+async function compile(file,original,work,log){if(path.extname(original).toLowerCase()===".java"){const src=path.join(work,path.basename(original)),classes=path.join(work,"classes");fs.writeFileSync(src,file);fs.mkdirSync(classes);log("Compiling Java source...");await run("javac",["-encoding","UTF-8","-d",classes,src],work,log);const out=path.join(work,path.basename(original,".java")+".jar");await run("jar",["--create","--file",out,"-C",classes,"."],work,log);return out}
+const dir=path.join(work,"project");fs.mkdirSync(dir);extract(file,dir);const root=projectRoot(dir);let cmd,args,outDir;if(fs.existsSync(path.join(root,"gradlew"))){fs.chmodSync(path.join(root,"gradlew"),0o755);cmd="./gradlew";args=["--no-daemon","build"];outDir=path.join(root,"build","libs")}else if(fs.existsSync(path.join(root,"pom.xml"))){cmd="mvn";args=["-B","-DskipTests","package"];outDir=path.join(root,"target")}else if(fs.existsSync(path.join(root,"build.gradle"))||fs.existsSync(path.join(root,"build.gradle.kts"))){cmd="gradle";args=["--no-daemon","build"];outDir=path.join(root,"build","libs")}else throw Error("ZIP must contain Gradle or Maven build files.");log("Running "+cmd+" "+args.join(" ")+"...");await run(cmd,args,root,log);const jars=fs.existsSync(outDir)?walk(outDir,x=>x.endsWith(".jar")).filter(x=>!/-sources.jar$|-javadoc.jar$/.test(x)):[];if(!jars.length)throw Error("Build finished but no JAR was found.");return jars.sort((a,b)=>fs.statSync(b).size-fs.statSync(a).size)[0]}
+app.post("/api/build",auth,mem.single("source"),async(req,res)=>{if(!req.file)return res.status(400).json({error:"Choose a .java file or .zip project."});const ext=path.extname(req.file.originalname).toLowerCase();if(![".java",".zip"].includes(ext))return res.status(400).json({error:"Only .java and .zip source files are supported."});const id=crypto.randomUUID(),work=fs.mkdtempSync(path.join(os.tmpdir(),"zyven-build-")),j={status:"building",logs:[],created:Date.now(),userId:req.user.id};jobs.set(id,j);const log=x=>j.logs.push(String(x).slice(0,1500));res.json({jobId:id});try{const result=await compile(req.file.buffer,req.file.originalname,work,log),dest=path.join(work,"result.jar");fs.copyFileSync(result,dest);j.path=dest;j.filename=path.basename(result);j.status="complete";log("Build complete: "+j.filename)}catch(e){j.status="failed";log(e.message)}});
+app.get("/api/jobs/:id",auth,(req,res)=>{const j=jobs.get(req.params.id);if(!j||j.userId!==req.user.id)return res.status(404).json({error:"Build not found."});res.json({status:j.status,logs:j.logs,filename:j.filename})});
+app.get("/api/jobs/:id/download",auth,(req,res)=>{const j=jobs.get(req.params.id);if(!j||j.userId!==req.user.id||j.status!=="complete"||!fs.existsSync(j.path))return res.status(404).json({error:"JAR is not ready."});res.download(j.path,j.filename)});
+setInterval(()=>{for(const[id,j]of jobs)if(Date.now()-j.created>1800000){if(j.path)fs.rm(path.dirname(j.path),{recursive:true,force:true},()=>{});jobs.delete(id)}},60000).unref();
+app.use((e,req,res,next)=>res.status(400).json({error:e.message||"Request failed."}));app.listen(PORT,()=>console.log("Zyven JAR Builder on "+PORT));
