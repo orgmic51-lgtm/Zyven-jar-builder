@@ -2,7 +2,7 @@ const express=require("express"),multer=require("multer"),helmet=require("helmet
 const app=express(),PORT=process.env.PORT||3000,DATA=process.env.DATA_DIR||path.join(__dirname,"data"),UPLOADS=path.join(DATA,"uploads");
 fs.mkdirSync(UPLOADS,{recursive:true});const DB=path.join(DATA,"db.json"),jobs=new Map(),sessions=new Map();
 const read=()=>{try{return JSON.parse(fs.readFileSync(DB,"utf8"))}catch{return {users:[],files:[]}}},write=d=>fs.writeFileSync(DB,JSON.stringify(d,null,2));
-app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"1mb"}));app.use(express.static(path.join(__dirname,"public")));app.use("/api",rateLimit({windowMs:60000,limit:35}));
+app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"1mb"}));app.use(express.static(path.join(__dirname,"public")));app.use("/api",rateLimit({windowMs:60000,limit:180,standardHeaders:true,legacyHeaders:false,handler:(req,res)=>res.status(429).json({error:"Too many requests. Please wait a moment and try again."})}));
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:40*1024*1024,files:1}});
 function user(req){return sessions.get(req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("zyven="))?.slice(6))||null}
 function auth(req,res,next){const u=user(req);if(!u)return res.status(401).json({error:"Please log in first."});req.user=u;next()}
