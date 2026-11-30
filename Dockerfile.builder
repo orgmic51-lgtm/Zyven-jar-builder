@@ -6,8 +6,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /worker
 COPY builder.js ./builder.js
-RUN chown -R gradle:gradle /worker
-USER gradle
 ENV NODE_ENV=production PORT=10000
 EXPOSE 10000
 CMD ["node","builder.js"]
