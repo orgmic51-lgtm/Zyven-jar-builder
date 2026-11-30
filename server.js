@@ -1,8 +1,8 @@
 const express=require("express"),multer=require("multer"),helmet=require("helmet"),rateLimit=require("express-rate-limit"),fs=require("fs"),path=require("path"),crypto=require("crypto"),pg=require("pg");
 const {Pool}=pg,app=express(),PORT=process.env.PORT||3000,DATA=process.env.DATA_DIR||"/var/data",UPLOADS=path.join(DATA,"uploads"),ADMIN_EMAIL=(process.env.ADMIN_EMAIL||"").trim().toLowerCase();
 fs.mkdirSync(UPLOADS,{recursive:true});
-if(!process.env.DATABASE_URL)console.error("DATABASE_URL is missing. Configure a Render PostgreSQL database.");
-const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_URL&&process.env.DATABASE_URL.includes("render.com")?{rejectUnauthorized:false}:undefined});
+if(!process.env.DATABASE_URL){console.error("FATAL: DATABASE_URL is not set. Add your Render PostgreSQL Internal Database URL in the web service Environment settings.");process.exit(1)}
+const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DATABASE_URL.includes("render.com")?{rejectUnauthorized:false}:undefined,connectionTimeoutMillis:10000});
 app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"1mb"}));app.use(express.static(path.join(__dirname,"public")));app.use("/api",rateLimit({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false,handler:(q,s)=>s.status(429).json({error:"Too many requests. Please wait and try again."})}));
 const upload=multer({storage:multer.diskStorage({destination:(q,f,cb)=>cb(null,UPLOADS),filename:(q,f,cb)=>cb(null,crypto.randomUUID()+path.extname(f.originalname).toLowerCase())}),limits:{fileSize:100*1024*1024,files:1}});
 const q=(sql,args=[])=>pool.query(sql,args),id=()=>crypto.randomUUID(),hashPassword=(pw,salt)=>crypto.scryptSync(pw,salt,64).toString("hex"),safe=u=>({id:u.id,email:u.email,rank:u.rank});
