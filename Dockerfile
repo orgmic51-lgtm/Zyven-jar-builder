@@ -1,9 +1,13 @@
-FROM node:22-bookworm-slim
+FROM eclipse-temurin:21-jdk
 
-# Install Java 21 and Maven from Debian packages. Gradle is installed from
-# the official Gradle distribution because Debian's Gradle package is old/unavailable.
+# Maven is available from Debian; Gradle is installed from the official distribution.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl unzip openjdk-21-jdk-headless maven \
+ && apt-get install -y --no-install-recommends ca-certificates curl unzip maven \
+ && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js 22 for the Express website.
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+ && apt-get install -y nodejs \
  && rm -rf /var/lib/apt/lists/*
 
 ARG GRADLE_VERSION=8.14.3
@@ -11,7 +15,6 @@ RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSIO
  && unzip -q /tmp/gradle.zip -d /opt \
  && rm /tmp/gradle.zip
 ENV PATH="/opt/gradle-${GRADLE_VERSION}/bin:${PATH}"
-ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/var/data
 
 WORKDIR /app
