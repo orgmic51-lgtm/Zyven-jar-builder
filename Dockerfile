@@ -1,26 +1,22 @@
-FROM eclipse-temurin:21-jdk
+# Use the official Node image as the final runtime so Node and npm are
+# already installed together and do not depend on apt repositories.
+FROM node:22-bookworm-slim
 
-# Maven is available from Debian; Gradle is installed from the official distribution.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl unzip maven \
- && rm -rf /var/lib/apt/lists/*
+# Bring in Java 21 compiler/runtime, Maven, and Gradle from official images.
+COPY --from=eclipse-temurin:21-jdk /opt/java/openjdk /opt/java/openjdk
+COPY --from=maven:3-eclipse-temurin-21 /usr/share/maven /usr/share/maven
+COPY --from=maven:3-eclipse-temurin-21 /usr/bin/mvn /usr/bin/mvn
+COPY --from=gradle:8.14-jdk21 /opt/gradle /opt/gradle
 
-# Install Node.js 22 for the Express website.
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
- && apt-get install -y nodejs \
- && rm -rf /var/lib/apt/lists/*
-
-ARG GRADLE_VERSION=8.14.3
-RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
- && unzip -q /tmp/gradle.zip -d /opt \
- && rm /tmp/gradle.zip
-ENV PATH="/opt/gradle-${GRADLE_VERSION}/bin:${PATH}"
+ENV JAVA_HOME=/opt/java/openjdk
+ENV MAVEN_HOME=/usr/share/maven
+ENV PATH="/opt/java/openjdk/bin:/usr/share/maven/bin:/opt/gradle/bin:${PATH}"
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/var/data
 
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-RUN node --version && npm --version && java -version && mvn --version && gradle --version
+RUN node --version && npm --version && java -version && javac -version && mvn --version && gradle --version
 EXPOSE 3000
 CMD ["node","server.js"]
