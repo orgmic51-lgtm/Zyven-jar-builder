@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090d18">
+  <title>ZyvenStudio — Projects & Plugins</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">Z</span><span>Zyven<span class="brand-light">Studio</span><small>PLUGINS & PROJECTS</small></span></a>
+    <nav><a href="#projects">Projects</a><a href="#about">About</a></nav>
+    <div class="auth-actions" id="authActions"><button class="btn btn-ghost" data-open="login">Log in</button><button class="btn btn-primary" data-open="register">Create account</button></div>
+    <div class="user-actions hidden" id="userActions"><span id="userLabel"></span><button class="btn btn-ghost" id="logoutBtn">Log out</button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span class="pulse"></span> THE CREATOR'S DOWNLOAD HUB</div>
+      <h1>Build. Share.<br><span>Download.</span></h1>
+      <p class="hero-copy">A home for plugins, tools, and digital projects.<br>Discover something useful and get straight to creating.</p>
+      <div class="hero-buttons"><a class="btn btn-primary btn-large" href="#projects">Explore projects <span>↘</span></a><button class="btn btn-outline btn-large" data-open="register">Join ZyvenStudio</button></div>
+      <div class="hero-stats"><div><strong id="projectCount">0</strong><span>PROJECTS</span></div><i></i><div><strong>JAR + MORE</strong><span>FILE TYPES</span></div><i></i><div><strong>MEMBERS</strong><span>DOWNLOAD ACCESS</span></div></div>
+      <div class="hero-orb"><div class="orb-core">Z</div><span class="orb-tag tag-one">.JAR</span><span class="orb-tag tag-two">.ZIP</span><span class="orb-tag tag-three">.FILE</span></div>
+    </section>
+    <section class="projects-section" id="projects">
+      <div class="section-heading"><div><div class="eyebrow">THE LIBRARY</div><h2>Latest projects<span class="accent">.</span></h2><p>Find your next favorite tool or plugin.</p></div><div class="search-wrap"><span>⌕</span><input id="searchInput" placeholder="Search projects..." aria-label="Search projects"></div></div>
+      <div id="projectGrid">
+        <section class="library-group"><div class="library-title"><div><span class="category-kicker">OPEN ACCESS</span><h3>Free projects</h3></div><span class="category-count" id="freeCount">0 ITEMS</span></div><div id="freeGrid" class="project-grid"><div class="empty-state">Loading projects...</div></div></section>
+        <section class="library-group"><div class="library-title"><div><span class="category-kicker premium-kicker">MEMBER EXCLUSIVE</span><h3>Premium projects</h3></div><span class="category-count" id="premiumCount">0 ITEMS</span></div><div id="premiumGrid" class="project-grid"><div class="empty-state">No premium projects yet.</div></div></section>
+        <section class="library-group"><div class="library-title"><div><span class="category-kicker schematic-kicker">BUILD & CREATE</span><h3>Schematics</h3></div><span class="category-count" id="schematicCount">0 ITEMS</span></div><div id="schematicGrid" class="project-grid"><div class="empty-state">No schematics yet.</div></div></section>
+      </div>
+    </section>
+    <section class="about-section" id="about"><div class="about-icon">✳</div><div><div class="eyebrow">WHY ZYVENSTUDIO</div><h2>Made for creators.</h2><p>One simple place to publish projects and share files with the community. Create an account to unlock downloads.</p></div><div class="about-note"><span class="lock">⌑</span><strong>Member-only downloads</strong><small>Sign in to access project files.</small></div></section>
+  </main>
+  <footer><a class="brand footer-brand" href="/"><span class="brand-mark">Z</span><span>Zyven<span class="brand-light">Studio</span><small>CREATE WITHOUT LIMITS</small></span></a><span>© <span id="year"></span> ZyvenStudio. All rights reserved.</span></footer>
+
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal"><button class="modal-close" id="closeModal" aria-label="Close">×</button><div class="modal-mark">Z</div><div class="eyebrow" id="modalEyebrow">WELCOME BACK</div><h2 id="modalTitle">Log in</h2><p id="modalText">Sign in to download projects from ZyvenStudio.</p>
+      <form id="authForm"><label>Email address<input type="email" id="email" required autocomplete="email" placeholder="you@example.com"></label><label>Password<input type="password" id="password" required minlength="10" autocomplete="current-password" placeholder="At least 10 characters"></label><button class="btn btn-primary btn-full" id="authSubmit">Log in</button></form>
+      <div class="modal-switch" id="modalSwitch">New here? <button type="button" data-switch="register">Create an account</button></div><div class="form-message" id="authMessage"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="uploadModal">
+    <div class="modal upload-modal"><button class="modal-close" id="closeUpload" aria-label="Close">×</button><div class="eyebrow">ADMIN WORKSPACE</div><h2>Upload a project</h2><p>Add a new file to the ZyvenStudio library.</p>
+      <form id="uploadForm"><label>Project name<input name="title" required maxlength="100" placeholder="My awesome plugin"></label><label>Description<textarea name="description" maxlength="1000" rows="3" placeholder="What does this project do?"></textarea></label>
+      <label>Choose a section<select name="category" id="uploadCategory"><option value="free">Free</option><option value="premium">Premium</option><option value="schematic">Schematic</option></select></label>
+      <label id="priceField" class="hidden">Premium price (PHP)<input name="price" type="number" min="1" max="1000000" step="0.01" placeholder="e.g. 150.00"></label>
+      <label class="file-drop"><input type="file" name="file" id="fileInput" required><span class="file-symbol">＋</span><strong id="fileName">Choose a file or drop it here</strong><small>JAR, ZIP, images, documents, and more</small></label><div class="upload-actions"><span class="confirm-hint">Review your details before publishing</span><button class="btn btn-confirm">✓ Confirm</button></div></form><div class="form-message" id="uploadMessage"></div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</body></html>

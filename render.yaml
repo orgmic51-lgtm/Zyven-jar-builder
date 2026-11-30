@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: zyven-jar-builder
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
