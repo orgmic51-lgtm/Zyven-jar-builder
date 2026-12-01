@@ -31,6 +31,10 @@ services:
     plan: starter
     dockerfilePath: ./Dockerfile.builder
     autoDeploy: true
+    disk:
+      name: zyven-builder-cache
+      mountPath: /var/cache/zyven
+      sizeGB: 5
     envVars:
       - key: BUILDER_TOKEN
         sync: false
