@@ -6,9 +6,9 @@ ENV PATH="/opt/java/openjdk/bin:${PATH}"
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/var/data SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 WORKDIR /app
 COPY package*.json ./
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl clamav clamav-freshclam && update-ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl && update-ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN npm install --omit=dev
 COPY . .
 RUN node --version && java -version
 EXPOSE 3000
-CMD ["sh","-c","freshclam --quiet || true; exec node server.js"]
+CMD ["node","server.js"]
