@@ -12,8 +12,11 @@ services:
     envVars:
       - key: DATA_DIR
         value: /var/data
-      - key: BUILDER_URL
-        value: http://zyven-build-worker:10000
+      - key: BUILDER_HOSTPORT
+        fromService:
+          type: pserv
+          name: zyven-build-worker
+          property: hostport
       - key: BUILDER_TOKEN
         sync: false
       - key: DATABASE_URL
