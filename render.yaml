@@ -12,34 +12,10 @@ services:
     envVars:
       - key: DATA_DIR
         value: /var/data
-      - key: BUILDER_HOSTPORT
-        fromService:
-          type: pserv
-          name: zyven-build-worker
-          property: hostport
-      - key: BUILDER_TOKEN
-        fromService:
-          type: pserv
-          name: zyven-build-worker
-          envVarKey: BUILDER_TOKEN
       - key: DATABASE_URL
         fromDatabase:
           name: zyven-plugins-db
           property: connectionString
-
-  - type: pserv
-    name: zyven-build-worker
-    runtime: docker
-    plan: starter
-    dockerfilePath: ./Dockerfile.builder
-    autoDeploy: true
-    disk:
-      name: zyven-builder-cache
-      mountPath: /var/cache/zyven
-      sizeGB: 5
-    envVars:
-      - key: BUILDER_TOKEN
-        generateValue: true
 
 
 databases:
