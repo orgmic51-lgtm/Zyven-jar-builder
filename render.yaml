@@ -16,10 +16,6 @@ services:
         value: http://zyven-build-worker:10000
       - key: BUILDER_TOKEN
         sync: false
-      - key: SCANNER_URL
-        value: http://zyven-malware-scanner:10000
-      - key: SCANNER_TOKEN
-        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: zyven-plugins-db
@@ -39,15 +35,6 @@ services:
       - key: BUILDER_TOKEN
         sync: false
 
-  - type: pserv
-    name: zyven-malware-scanner
-    runtime: docker
-    plan: starter
-    dockerfilePath: ./Dockerfile.scanner
-    autoDeploy: true
-    envVars:
-      - key: SCANNER_TOKEN
-        sync: false
 
 databases:
   - name: zyven-plugins-db
